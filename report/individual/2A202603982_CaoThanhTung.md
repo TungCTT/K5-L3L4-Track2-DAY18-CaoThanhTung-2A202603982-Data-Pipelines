@@ -6,7 +6,7 @@
 - MSSV: 2A202603982
 - Lớp: L3L4 Track 2
 - Repo bài nộp: https://github.com/TungCTT/K5-L3L4-Track2-DAY18-CaoThanhTung-2A202603982-Data-Pipelines
-- Commit được nộp: 
+- Commit được nộp: 0d2901a
 - Python, hệ điều hành và phiên bản dependency thực tế: Python 3.14.2, OS Windows-11-10.0.26200-SP0, pytest 9.0.3
 
 ## 2. Tóm tắt cách làm
