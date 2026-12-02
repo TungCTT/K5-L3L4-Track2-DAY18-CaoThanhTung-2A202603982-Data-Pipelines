@@ -4,16 +4,26 @@
 
 ## 1. Thông tin
 
-- Họ và tên:
-- MSSV:
-- Lớp:
-- Repo bài nộp:
-- Commit được nộp:
-- Python, hệ điều hành và phiên bản dependency thực tế:
+- Họ và tên: Cao Thanh Tùng
+- MSSV: 2A202603982
+- Lớp: L3L4 Track 2
+- Repo bài nộp: https://github.com/TungCTT/K5-L3L4-Track2-DAY18-CaoThanhTung-2A202603982-Data-Pipelines
+- Commit được nộp: 
+- Python, hệ điều hành và phiên bản dependency thực tế: Python 3.14.2, OS Windows-11-10.0.26200-SP0, pytest 9.0.3
 
 ## 2. Tóm tắt cách làm
 
-Mô tả luồng CDC → outbox → sink, bốn lượt đối chứng crash/replay và các checkpoint đã hoàn thành của Lab 18. Nêu giới hạn mô phỏng SQLite/Kafka/WAL cục bộ.
+Nguồn OLTP & WAL (SourceDatabase):
+Mọi thao tác ghi (INSERT, UPDATE, DELETE) trên bảng nghiệp vụ cod_shipments và bảng outbox_events được thực hiện trong SQLite transaction và đồng thời ghi bản ghi thay đổi kèm lsn tăng dần vào wal_log (đánh dấu in_publication=1 nếu thuộc PUBLICATION_TABLES, ngược lại bảng như audit_noise có in_publication=0).
+Transactional Outbox (M2): thay vì ghi DB rồi gửi broker riêng lẻ (dễ gây lỗi Dual Write nếu chết giữa chừng), cả cod_shipments và outbox_events nằm trong một ACID transaction duy nhất (with db.transaction():) — hoặc cùng commit, hoặc cùng rollback.
+Đọc WAL & Định tuyến sang Kafka (read_cdc_events / route_outbox_event → LocalKafkaBroker):
+Connector đọc các bản ghi có lsn > confirmed_flush_lsn và in_publication = 1 theo thứ tự LSN, đóng gói thành Debezium envelope (op, lsn, before, after, source); với lệnh xóa (op="d") phát thêm bản ghi tombstone (value=None).
+Outbox Event Router SMT định tuyến sự kiện sang topic {prefix}.outbox.event.{aggregatetype}, đặt Kafka key = aggregateid (mã vận đơn) để băm MD5 cố định vào đúng 1 partition, giữ đúng thứ tự FIFO cho từng vận đơn.
+Consumer & Analytical Sink (consume_batch_with_sink → CodSinkTable):
+Consumer kéo thông điệp chưa commit theo thứ tự LSN (poll_ordered_by_lsn), xử lý at-least-once: ghi xuống sink trước, chỉ gọi commit_offset(partition, highest_offset + 1) sau khi toàn bộ batch hoàn tất không lỗi.
+Bỏ qua tombstone (msg.value is None) an toàn mà vẫn cập nhật offset.
+Tại sink merge: dùng ON CONFLICT(shipment_id) DO UPDATE ... WHERE excluded.last_lsn >= cod_settlement.last_lsn kết hợp _delete_lsn watermark để đảm bảo idempotent (không ghi đè trạng thái mới hơn bằng LSN cũ và không làm "sống lại" bản ghi đã xóa khi replay).
+Song song đó, LocalSchemaRegistry kiểm duyệt tiến hóa schema theo luật BACKWARD trước khi đăng ký version mới.
 
 ## 3. Kết quả và bằng chứng
 
